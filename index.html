@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TradeNexus | Settlement Engine</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        /* --- 1. DESIGN SYSTEM --- */
+        :root {
+            /* Palette */
+            --color-bg-deep: #020617;     /* Deepest Background */
+            --color-bg-panel: #0f172a;    /* Panel Background */
+            --color-bg-card: #1e293b;     /* Card Background */
+            
+            --color-accent-green: #10b981;
+            --color-accent-blue: #3b82f6;
+            --color-accent-gold: #f59e0b;
+            --color-accent-red: #ef4444;
+
+            --gradient-header: linear-gradient(to right, #020617, #0f172a);
+            --gradient-btn-trade: linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, rgba(16, 185, 129, 0.2) 100%);
+            --gradient-btn-net: linear-gradient(135deg, rgba(59, 130, 246, 0.1) 0%, rgba(59, 130, 246, 0.2) 100%);
+            
+            --border-subtle: rgba(148, 163, 184, 0.1);
+            --shadow-glow: 0 0 15px rgba(59, 130, 246, 0.1);
+            --gradient-logo: linear-gradient(135deg, var(--color-accent-green), var(--color-accent-blue));
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--color-bg-deep);
+            color: #f8fafc;
+            margin: 0; padding: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+        }
+
+        /* --- HEADER --- */
+        header {
+            background: var(--gradient-header);
+            border-bottom: 1px solid var(--border-subtle);
+            height: 70px; padding: 0 1.5rem;
+            display: flex; align-items: center; justify-content: space-between;
+            z-index: 50;
+        }
+
+        .logo-box { display: flex; align-items: center; gap: 12px; }
+        .logo-icon-styled {
+            width: 44px; height: 44px;
+            background: var(--gradient-logo);
+            border-radius: 12px;
+            display: flex; align-items: center; justify-content: center;
+            color: white; font-family: 'JetBrains Mono', monospace; font-weight: 800; font-size: 1.2rem;
+            box-shadow: 0 0 20px rgba(59, 130, 246, 0.3);
+            position: relative; overflow: hidden;
+        }
+        /* Subtle shine effect */
+        .logo-icon-styled::after {
+            content: ''; position: absolute; top: -50%; left: -50%; width: 200%; height: 200%;
+            background: linear-gradient(to bottom right, rgba(255,255,255,0) 0%, rgba(255,255,255,0.1) 50%, rgba(255,255,255,0) 100%);
+            transform: rotate(45deg); animation: shine 3s infinite;
+        }
+
+        .logo-text h1 { margin: 0; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+        .logo-text span { font-size: 0.65rem; color: #94a3b8; font-weight: 600; letter-spacing: 0.15em; display: block; }
+
+        /* --- LAYOUT --- */
+        .app-container { display: flex; flex: 1; overflow: hidden; }
+
+        .sidebar {
+            width: 340px; background-color: #0b101b; border-right: 1px solid var(--border-subtle);
+            display: flex; flex-direction: column; padding: 1.5rem; gap: 1.5rem;
+            overflow-y: auto; z-index: 40;
+        }
+
+        /* Widget & Chart */
+        .dashboard-widget {
+            background: rgba(30, 41, 59, 0.4); border: 1px solid var(--border-subtle);
+            border-radius: 16px; padding: 1.25rem; text-align: center; position: relative;
+        }
+        .widget-title { font-size: 0.75rem; color: #94a3b8; text-transform: uppercase; font-weight: 600; letter-spacing: 0.05em; margin-bottom: 1rem; }
+        
+        .chart-wrapper { position: relative; height: 160px; width: 160px; margin: 0 auto; }
+        .chart-overlay { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+        .overlay-value { font-size: 1.75rem; font-weight: 800; color: white; font-family: 'JetBrains Mono'; line-height: 1; }
+        .overlay-label { font-size: 0.6rem; color: #64748b; font-weight: 600; text-transform: uppercase; margin-top: 4px; }
+
+        /* Data Tiles */
+        .data-tile {
+            background: linear-gradient(180deg, rgba(30, 41, 59, 0.4) 0%, rgba(15, 23, 42, 0.4) 100%);
+            border: 1px solid var(--border-subtle); border-left: 3px solid; border-radius: 12px;
+            padding: 1rem 1.25rem; display: flex; flex-direction: column; gap: 6px;
+            transition: transform 0.2s, border-color 0.2s;
+        }
+        .data-tile:hover { transform: translateY(-2px); border-color: rgba(255,255,255,0.1); }
+        .tile-label { font-size: 0.7rem; color: #94a3b8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; display: flex; align-items: center; gap: 6px; }
+        .tile-value { font-size: 1.5rem; color: white; font-weight: 700; font-family: 'JetBrains Mono'; letter-spacing: -0.02em; }
+
+        /* Controls */
+        .control-panel { margin-top: auto; display: flex; flex-direction: column; gap: 1rem; }
+        .checkbox-group {
+            display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+            background: rgba(239, 68, 68, 0.05); border: 1px solid rgba(239, 68, 68, 0.2); border-radius: 8px; cursor: pointer;
+        }
+        .checkbox-group:hover { background: rgba(239, 68, 68, 0.1); }
+        .checkbox-group label { font-size: 0.75rem; color: #fca5a5; font-weight: 600; cursor: pointer; text-transform: uppercase; }
+
+        .action-btn {
+            width: 100%; padding: 1rem; border-radius: 12px; border: none;
+            font-weight: 700; font-size: 0.85rem; letter-spacing: 0.02em; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; gap: 10px; transition: all 0.2s;
+            position: relative; overflow: hidden; font-family: 'Inter', sans-serif;
+        }
+        .btn-trade { background: var(--gradient-btn-trade); border: 1px solid rgba(16, 185, 129, 0.3); color: #34d399; }
+        .btn-trade:hover:not(:disabled) { background: rgba(16, 185, 129, 0.2); border-color: #10b981; box-shadow: 0 0 20px rgba(16, 185, 129, 0.15); color: white; }
+        .btn-net { background: var(--gradient-btn-net); border: 1px solid rgba(59, 130, 246, 0.3); color: #60a5fa; }
+        .btn-net:hover:not(:disabled) { background: rgba(59, 130, 246, 0.2); border-color: #3b82f6; box-shadow: 0 0 20px rgba(59, 130, 246, 0.15); color: white; }
+        .action-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none !important; box-shadow: none !important; }
+        .btn-icon { width: 18px; height: 18px; stroke-width: 2.5; }
+
+        /* Main & Logs */
+        .main-content { flex: 1; background-color: var(--color-bg-deep); display: flex; flex-direction: column; }
+        .ledger-header-row {
+            display: grid; grid-template-columns: 1fr 1.2fr 1.2fr 1.2fr 1.5fr 1.5fr 1fr;
+            padding: 0.8rem 1.5rem; background: rgba(15, 23, 42, 0.95);
+            border-bottom: 1px solid var(--border-subtle);
+            font-size: 0.7rem; font-weight: 700; text-transform: uppercase; color: #64748b; letter-spacing: 0.05em;
+        }
+        .ledger-row {
+            display: grid; grid-template-columns: 1fr 1.2fr 1.2fr 1.2fr 1.5fr 1.5fr 1fr;
+            padding: 1rem 1.5rem; border-bottom: 1px solid var(--border-subtle);
+            align-items: center; font-size: 0.85rem; transition: background 0.15s;
+        }
+        .ledger-row:hover { background: rgba(255,255,255,0.03); }
+
+        .log-panel { width: 360px; background: #020617; border-left: 1px solid var(--border-subtle); display: flex; flex-direction: column; }
+        .log-header { padding: 1rem; background: #0f172a; border-bottom: 1px solid var(--border-subtle); font-size: 0.75rem; font-weight: 700; color: #94a3b8; text-transform: uppercase; display: flex; align-items: center; gap: 8px; }
+        .log-body { flex: 1; padding: 1rem; overflow-y: auto; font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; display: flex; flex-direction: column; gap: 0.5rem; }
+        .log-line { display: flex; gap: 0.75rem; opacity: 0.9; }
+        
+        /* Utils */
+        .text-mono { font-family: 'JetBrains Mono', monospace; }
+        .text-right { text-align: right; } .text-center { text-align: center; }
+        .pill { padding: 4px 10px; border-radius: 99px; font-size: 0.65rem; font-weight: 800; text-transform: uppercase; text-align: center; display: inline-block; }
+        .pill-pending { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3); }
+        .pill-settled { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
+        .pill-failed { background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); }
+        
+        .log-msg { color: #94a3b8; }
+        .log-msg.sql { color: #e2e8f0; }
+        .log-msg.success { color: var(--color-accent-green); }
+        .log-msg.error { color: var(--color-accent-red); }
+        .log-msg.warn { color: var(--color-accent-gold); }
+        .log-msg.info { color: #94a3b8; }
+
+        #toastContainer { position: fixed; top: 24px; right: 24px; z-index: 100; display: flex; flex-direction: column; gap: 12px; }
+        .toast { background: #1e293b; color: white; padding: 12px 16px; border-radius: 8px; border: 1px solid var(--border-subtle); border-left: 4px solid; box-shadow: 0 10px 25px rgba(0,0,0,0.5); min-width: 320px; display: flex; align-items: center; justify-content: space-between; animation: slideIn 0.3s ease-out; }
+        @keyframes slideIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
+        
+        .animate-pulse-dot { animation: pulse 2s infinite; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; } }
+        @keyframes shine { 0% { left: -50%; } 100% { left: 150%; } }
+        
+        .spinner { width: 18px; height: 18px; border: 2px solid rgba(255,255,255,0.2); border-top-color: currentColor; border-radius: 50%; animation: spin 0.8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .animate-fadeIn { animation: fadeIn 0.3s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+
+    <div id="toastContainer"></div>
+
+    <header>
+        <div class="logo-box">
+            <div class="logo-icon-styled">TN</div>
+            <div class="logo-text">
+                <h1>TradeNexus</h1>
+                <span>NETTING ENGINE</span>
+            </div>
+        </div>
+        
+        <div style="display: flex; gap: 2.5rem; align-items: center;">
+            <div style="text-align: right;">
+                <div style="font-size: 0.65rem; color: #64748b; font-weight: 700; letter-spacing: 0.05em; margin-bottom: 4px;">CONNECTION</div>
+                <div id="dbStatusIndicator" style="font-size: 0.75rem; color: #f59e0b; font-family: 'JetBrains Mono'; font-weight: 700; display: flex; align-items: center; gap: 8px; justify-content: flex-end;">
+                    <span class="animate-pulse-dot" style="width: 6px; height: 6px; background: #f59e0b; border-radius: 50%;"></span>
+                    CONNECTING...
+                </div>
+            </div>
+            <div style="height: 35px; width: 1px; background: #334155;"></div>
+            <div style="text-align: right;">
+                <div style="font-size: 0.65rem; color: #64748b; font-weight: 700; letter-spacing: 0.05em; margin-bottom: 4px;">SETTLEMENT</div>
+                <div style="font-size: 0.75rem; color: #fff; font-family: 'JetBrains Mono'; font-weight: 700; background: #1e293b; padding: 4px 8px; border-radius: 4px; border: 1px solid #334155;">T+1 (ACCELERATED)</div>
+            </div>
+        </div>
+    </header>
+
+    <div class="app-container">
+        
+        <aside class="sidebar">
+            <div class="dashboard-widget">
+                <div class="widget-title">Daily Settlement Progress</div>
+                <div class="chart-wrapper">
+                    <canvas id="riskChart"></canvas>
+                    <div class="chart-overlay">
+                        <div id="settlementRate" class="overlay-value">0%</div>
+                        <div class="overlay-label">Volume Cleared</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="data-tile" style="border-left-color: var(--color-accent-gold);">
+                <div class="tile-label">
+                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    Pending Netting
+                </div>
+                <div class="tile-value">$<span id="statPending">0.00</span>M</div>
+            </div>
+            
+            <div class="data-tile" style="border-left-color: var(--color-accent-blue);">
+                <div class="tile-label">
+                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+                    Margin Locked
+                </div>
+                <div class="tile-value" style="color: #60a5fa;">$<span id="statMargin">0.00</span>M</div>
+            </div>
+
+            <div class="control-panel">
+                <div class="checkbox-group">
+                    <input type="checkbox" id="forceFatFinger" class="accent-red-500">
+                    <label for="forceFatFinger">Simulate "Fat Finger" Error</label>
+                </div>
+
+                <button id="injectBtn" onclick="injectTrade()" class="action-btn btn-trade">
+                    <svg class="btn-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"></path></svg>
+                    New Trade (T+0)
+                </button>
+                <button id="nettingBtn" onclick="runNetting()" class="action-btn btn-net">
+                    <svg class="btn-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                    Run Netting (T+1)
+                </button>
+            </div>
+        </aside>
+
+        <main class="main-content">
+            <div style="padding: 0.8rem 1.5rem; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-subtle); background: rgba(2, 6, 23, 0.8); backdrop-filter: blur(10px); z-index: 20;">
+                <h2 style="font-size: 0.75rem; font-weight: 800; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.1em; margin: 0; display: flex; align-items: center; gap: 8px;">
+                    <span style="width: 6px; height: 6px; background: #3b82f6; border-radius: 50%;"></span>
+                    Live Trade Stream
+                </h2>
+                <button onclick="checkRealConnection()" style="background: transparent; border: 1px solid #334155; color: #94a3b8; padding: 4px 10px; border-radius: 6px; cursor: pointer; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; transition: all 0.2s;" onmouseover="this.style.borderColor='#fff'; this.style.color='#fff';" onmouseout="this.style.borderColor='#334155'; this.style.color='#94a3b8';">Refresh</button>
+            </div>
+
+            <div class="ledger-header-row">
+                <div>Time</div>
+                <div>Trade ID</div>
+                <div>Buyer</div>
+                <div>Seller</div>
+                <div class="text-right">Gross Amount</div>
+                <div class="text-right">Margin Req.</div>
+                <div class="text-center">State</div>
+            </div>
+
+            <div id="tradeList" style="overflow-y: auto; flex: 1; scroll-behavior: smooth;">
+                <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: #475569; gap: 1rem;">
+                    <div class="spinner" style="border-color: #3b82f6; border-left-color: transparent; width: 32px; height: 32px; border-width: 3px;"></div>
+                    <p style="font-size: 0.8rem; font-weight: 600; letter-spacing: 0.05em;">ESTABLISHING SECURE CONNECTION...</p>
+                </div>
+            </div>
+        </main>
+
+        <aside class="log-panel">
+            <div class="log-header">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                Transaction Event Log
+            </div>
+            <div id="dbLog" class="log-body">
+                <div class="log-line"><span class="text-mono" style="color: #64748b;">SYS</span><span style="color: #94a3b8;">Initializing settlement engine...</span></div>
+            </div>
+        </aside>
+    </div>
+
+    <script>
+        document.addEventListener("DOMContentLoaded", () => {
+            
+            // --- 1. CONFIGURATION ---
+            const SUPABASE_URL = 'https://uubahijizhomsotgrjfl.supabase.co'; 
+            const SUPABASE_KEY = 'sb_publishable_S7LuofVf8s3Bcs-uXvEOnQ_y9rTQpQ1'; 
+
+            let supabaseClient;
+            try {
+                supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+            } catch (e) {
+                updateStatusUI("error");
+            }
+
+            const PARTICIPANTS = ['GS-001', 'JPM-001', 'BLK-001', 'CIT-001'];
+            const SYMBOLS = ['AAPL', 'MSFT', 'TSLA', 'NVDA', 'GOOGL'];
+            let chartInstance = null;
+
+            // --- LISTEN FOR NETWORK EVENTS ---
+            window.addEventListener('online',  () => {
+                logDB("Network connection restored.", "info");
+                checkRealConnection();
+            });
+            window.addEventListener('offline', () => {
+                updateStatusUI("offline");
+                logDB("Network connection lost. Going offline.", "error");
+            });
+
+            // --- UI HELPERS ---
+            function updateStatusUI(status) {
+                const el = document.getElementById('dbStatusIndicator');
+                
+                if (status === 'connecting') {
+                    el.innerHTML = `<span class="animate-pulse-dot" style="width: 6px; height: 6px; background: #f59e0b; border-radius: 50%;"></span>CONNECTING...`;
+                    el.style.color = '#f59e0b';
+                } else if (status === 'online') {
+                    el.innerHTML = `<span class="animate-pulse-dot" style="width: 6px; height: 6px; background: #10b981; border-radius: 50%;"></span>SUPABASE: ONLINE`;
+                    el.style.color = '#10b981';
+                } else if (status === 'offline') {
+                    el.innerHTML = `<span style="width: 6px; height: 6px; background: #ef4444; border-radius: 50%;"></span>OFFLINE`;
+                    el.style.color = '#ef4444';
+                } else if (status === 'error') {
+                    el.innerHTML = `<span style="width: 6px; height: 6px; background: #ef4444; border-radius: 50%;"></span>CONFIG ERROR`;
+                    el.style.color = '#ef4444';
+                }
+            }
+
+            // --- INITIAL CONNECTION CHECK ---
+            window.checkRealConnection = async function() {
+                updateStatusUI("connecting");
+                try {
+                    const { data, error } = await supabaseClient.from('participants').select('participant_id').limit(1);
+                    if (error) throw error;
+                    
+                    updateStatusUI("online");
+                    logDB("PgSQL Connection Pool: ACTIVE", "success");
+                    fetchLedger(); 
+                } catch (err) {
+                    console.error(err);
+                    updateStatusUI("offline");
+                    logDB(`Connection Failed: ${err.message}`, "error");
+                }
+            }
+
+            // --- CHART ---
+            function initChart() {
+                const ctx = document.getElementById('riskChart').getContext('2d');
+                let gradient = ctx.createLinearGradient(0, 0, 0, 200);
+                gradient.addColorStop(0, '#10b981'); 
+                gradient.addColorStop(1, '#3b82f6'); 
+
+                chartInstance = new Chart(ctx, {
+                    type: 'doughnut',
+                    data: {
+                        datasets: [{ 
+                            data: [0, 100], 
+                            backgroundColor: [gradient, '#1e293b'], 
+                            borderWidth: 0, borderRadius: 30, spacing: -15 
+                        }]
+                    },
+                    options: { 
+                        responsive: true, maintainAspectRatio: false, events: [], 
+                        plugins: { tooltip: { enabled: false } }, cutout: '88%', rotation: -90, circumference: 360, layout: { padding: 10 }
+                    }
+                });
+            }
+
+            function showToast(message, type = 'default') {
+                const container = document.getElementById('toastContainer');
+                const toast = document.createElement('div');
+                toast.className = 'toast';
+                
+                let borderColor = '#3b82f6';
+                let icon = '<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-blue" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd" /></svg>';
+
+                if(type === 'success') {
+                    borderColor = '#10b981';
+                    icon = '<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-green" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" /></svg>';
+                }
+                if(type === 'error') {
+                    borderColor = '#ef4444';
+                    icon = '<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-red" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd" /></svg>';
+                }
+                
+                toast.style.borderLeftColor = borderColor;
+                toast.innerHTML = `<div style="display: flex; align-items: center; gap: 10px;">${icon} <span style="font-weight: 600; font-size: 0.85rem;">${message}</span></div>`;
+                
+                container.appendChild(toast);
+                setTimeout(() => { toast.style.transition = 'opacity 0.5s ease-out'; toast.style.opacity = '0'; setTimeout(() => toast.remove(), 500); }, 4000);
+            }
+
+            function logDB(msg, type = 'sql') {
+                const panel = document.getElementById('dbLog');
+                const div = document.createElement('div');
+                div.className = 'log-line animate-fadeIn';
+                const time = new Date().toLocaleTimeString([], { hour12: false });
+                
+                let color = '#e2e8f0';
+                if(type === 'success') color = '#10b981';
+                if(type === 'error') color = '#ef4444';
+                if(type === 'warn') color = '#f59e0b';
+                if(type === 'info') color = '#94a3b8';
+
+                div.innerHTML = `<span class="text-mono" style="color: #475569; min-width: 55px;">${time}</span><span style="color: ${color};">${msg}</span>`;
+                panel.prepend(div);
+            }
+
+            // --- CORE LOGIC ---
+            window.injectTrade = async function() {
+                const btn = document.getElementById('injectBtn');
+                const originalHTML = btn.innerHTML;
+                const forceFail = document.getElementById('forceFatFinger').checked;
+
+                btn.disabled = true;
+                btn.innerHTML = `<div class="spinner"></div> Processing...`;
+
+                const tradeId = "T-" + Math.floor(Math.random() * 100000).toString().padStart(5, '0');
+                const buyerId = PARTICIPANTS[Math.floor(Math.random() * PARTICIPANTS.length)];
+                let sellerId = PARTICIPANTS[Math.floor(Math.random() * PARTICIPANTS.length)];
+                while(sellerId === buyerId) sellerId = PARTICIPANTS[Math.floor(Math.random() * PARTICIPANTS.length)];
+                
+                const symbol = SYMBOLS[Math.floor(Math.random() * SYMBOLS.length)];
+                let amount = Math.floor(Math.random() * 5000000) + 100000;
+                
+                if (forceFail) {
+                    amount = 500000000; 
+                    logDB(`[RISK ALERT] "Fat Finger" anomaly detected.`, 'error');
+                }
+
+                addPendingRow(tradeId, buyerId, sellerId, amount);
+                logDB(`BEGIN; -- Starting trade injection`, 'warn');
+                logDB(`INSERT INTO trade_ledger (id, buyer, seller, amount) VALUES ('${tradeId}', ...);`, 'info');
+
+                try {
+                    const { data, error } = await supabaseClient.rpc('process_trade', {
+                        p_trade_id: tradeId, p_buyer_id: buyerId, p_seller_id: sellerId, p_symbol: symbol, p_amount: amount
+                    });
+
+                    if (error) throw error;
+
+                    if(data.status === 'FAILED') {
+                        logDB(`ROLLBACK; -- Margin requirement not met.`, 'error');
+                        showToast(`Trade Rejected: Insufficient Margin`, 'error');
+                    } else {
+                        logDB(`UPDATE participants SET blocked_margin = blocked_margin + ${(amount * 0.1).toFixed(0)};`, 'sql');
+                        logDB(`COMMIT; -- Trade queued.`, 'success');
+                        showToast(`Trade ${tradeId} Successfully Queued`, 'success');
+                    }
+                    await fetchLedger(); 
+                } catch (err) { 
+                    logDB(`ERROR: ${err.message}`, 'error');
+                    showToast("Transaction Failed", "error");
+                } 
+                finally { 
+                    btn.disabled = false; btn.innerHTML = originalHTML; 
+                }
+            }
+
+            function addPendingRow(id, buyer, seller, amount) {
+                const list = document.getElementById('tradeList');
+                if(list.querySelector('.spinner')) list.innerHTML = '';
+                const row = document.createElement('div');
+                row.className = "ledger-row";
+                row.style.background = "rgba(59, 130, 246, 0.05)"; 
+                row.innerHTML = `
+                    <div class="text-mono" style="color: #3b82f6; font-size: 0.75rem;">Processing...</div>
+                    <div class="text-mono" style="color: #3b82f6; font-weight: 700;">${id}</div>
+                    <div style="color: white; font-weight: 600;">${buyer}</div>
+                    <div style="color: #94a3b8;">${seller}</div>
+                    <div class="text-right text-mono" style="color: white; font-weight: 700;">$${(amount/1000).toFixed(0)}k</div>
+                    <div class="text-right text-mono" style="color: #f59e0b;">---</div>
+                    <div class="text-center"><span class="pill pill-pending animate-pulse-status">SENDING</span></div>
+                `;
+                list.prepend(row);
+            }
+
+            window.runNetting = async function() {
+                const btn = document.getElementById('nettingBtn');
+                const originalHTML = btn.innerHTML;
+                btn.disabled = true;
+                btn.innerHTML = `<div class="spinner"></div> Computing...`;
+
+                logDB(`CALL run_netting_cycle();`, 'warn');
+
+                try {
+                    const start = performance.now();
+                    const { data, error } = await supabaseClient.rpc('run_netting_cycle');
+                    if (error) throw error;
+                    const end = performance.now();
+                    
+                    logDB(`COMMIT; -- Cycle completed in ${(end - start).toFixed(2)}ms.`, 'success');
+                    showToast("Netting Cycle Complete.", "success");
+                    await fetchLedger();
+                } catch (err) { 
+                    logDB(`ROLLBACK; -- Engine failure: ${err.message}`, 'error');
+                    showToast("Netting Cycle Failed", "error");
+                }
+                finally { 
+                    btn.disabled = false; btn.innerHTML = originalHTML; 
+                }
+            }
+
+            window.fetchLedger = async function() {
+                try {
+                    const { data, error } = await supabaseClient.from('trade_ledger').select('*').order('created_at', { ascending: false }).limit(50);
+                    if(error) throw error;
+                    
+                    // IF SUCCESSFUL, FORCE UI TO ONLINE
+                    updateStatusUI("online");
+                    renderLedger(data);
+                    calculateStats(data);
+                } catch (e) {
+                    // IF FAILURE, FORCE UI TO OFFLINE
+                    updateStatusUI("offline");
+                    // Don't log to DB log every 5s to avoid spam, just update status dot
+                }
+            }
+
+            function renderLedger(trades) {
+                const list = document.getElementById('tradeList');
+                list.innerHTML = '';
+                trades.forEach(t => {
+                    const row = document.createElement('div');
+                    row.className = "ledger-row";
+                    let statusPill = `<span class="pill pill-pending">PENDING</span>`;
+                    if(t.status === 'SETTLED') statusPill = `<span class="pill pill-settled">SETTLED</span>`;
+                    if(t.status === 'FAILED') statusPill = `<span class="pill pill-failed">FAILED</span>`;
+                    if(t.status === 'PARTIAL_SETTLED') statusPill = `<span class="pill pill-failed">PARTIAL</span>`;
+
+                    row.innerHTML = `
+                        <div class="text-mono" style="color: #64748b; font-size: 0.75rem;">${new Date(t.created_at).toLocaleTimeString([], { hour12: false })}</div>
+                        <div class="text-mono" style="color: #3b82f6; font-weight: 700;">${t.trade_id}</div>
+                        <div style="color: white; font-weight: 600;">${t.buyer_id}</div>
+                        <div style="color: #94a3b8;">${t.seller_id}</div>
+                        <div class="text-right text-mono" style="color: white;">$${(t.amount/1000).toFixed(0)}k</div>
+                        <div class="text-right text-mono" style="color: #f59e0b;">$${(t.margin_required/1000).toFixed(0)}k</div>
+                        <div class="text-center">${statusPill}</div>
+                    `;
+                    list.appendChild(row);
+                });
+            }
+
+            function calculateStats(trades) {
+                const pending = trades.filter(t => t.status === 'PENDING_NETTING');
+                const settled = trades.filter(t => t.status === 'SETTLED' || t.status === 'PARTIAL_SETTLED');
+                const pendingVol = pending.reduce((sum, t) => sum + t.amount, 0);
+                const marginLocked = pending.reduce((sum, t) => sum + t.margin_required, 0);
+                
+                let rate = 0;
+                const totalCount = trades.length;
+                const settledCount = settled.length;
+                if(totalCount > 0) rate = Math.round((settledCount / totalCount) * 100);
+
+                animateValue(document.getElementById('statPending'), pendingVol/1000000);
+                animateValue(document.getElementById('statMargin'), marginLocked/1000000);
+                
+                const rateEl = document.getElementById('settlementRate');
+                rateEl.innerText = `${rate}%`;
+                rateEl.style.color = rate === 100 ? '#10b981' : 'white';
+
+                if(chartInstance) {
+                    let remaining = 100 - rate;
+                    if (rate === 100 && totalCount > 0) remaining = 2; 
+                    if (totalCount === 0) { rate = 0; remaining = 100; }
+                    chartInstance.data.datasets[0].data = [rate, remaining];
+                    chartInstance.update();
+                }
+            }
+
+            function animateValue(obj, end) {
+                let start = parseFloat(obj.innerText); if(isNaN(start)) start = 0;
+                const duration = 500; let startTimestamp = null;
+                const step = (timestamp) => {
+                    if (!startTimestamp) startTimestamp = timestamp;
+                    const progress = Math.min((timestamp - startTimestamp) / duration, 1);
+                    obj.innerText = (progress * (end - start) + start).toFixed(2);
+                    if (progress < 1) window.requestAnimationFrame(step);
+                };
+                window.requestAnimationFrame(step);
+            }
+
+            // Init
+            initChart();
+            checkRealConnection();
+            setInterval(fetchLedger, 5000);
+        });
+    </script>
+</body>
+</html>
